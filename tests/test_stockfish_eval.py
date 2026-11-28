@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import csv
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import chess
@@ -12,7 +13,7 @@ from mcchess.eval import stockfish as stockfish_module
 from mcchess.eval import stockfish_ladder as ladder_module
 from mcchess.eval.arena import BotConfig
 from mcchess.eval.openings import PAIRED_FEN_OPENING_PROTOCOL, opening_protocol
-from mcchess.eval.stockfish_artifacts import format_markdown_report, game_summary_rows
+from mcchess.eval.stockfish_artifacts import format_markdown_report, game_summary_rows, write_artifacts
 from mcchess.eval.stockfish_config import iter_scheduled_games, load_config
 from mcchess.eval.stockfish_game import play_stockfish_game
 from mcchess.eval.stockfish_gui import StockfishEvalViewer
@@ -372,6 +373,7 @@ def test_game_summary_rows_show_winner_name_and_mcchess_score() -> None:
     assert row["Winner"] == "white"
     assert row["Winner name"] == "mcchess"
     assert row["McChess score"] == "1.0"
+    assert row["Termination"] == game.termination
     assert row["Included in Elo"] == "yes"
 
 
@@ -393,6 +395,75 @@ def test_run_stockfish_match_aggregates_from_mcchess_perspective() -> None:
     assert result["summary"]["score"] == 1.0
     assert result["games"][0]["winner_name"] == "mcchess"
     assert result["games"][0]["mcchess_score"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("opening_indices", "rule_draws", "cap_draws"),
+    [((0,), 2, 0), ((0, 1), 2, 2), ((1,), 0, 2)],
+    ids=["all-terminal", "mixed", "all-capped"],
+)
+def test_stockfish_draw_counts_and_exports(
+    tmp_path: Path, opening_indices: tuple[int, ...], rule_draws: int, cap_draws: int,
+) -> None:
+    openings = ("7k/5K2/8/6Q1/8/8/8/8 w - - 0 1", chess.STARTING_FEN)
+    moves = ["g5g6" if index == 0 else "e2e4" for index in opening_indices]
+    games_per_level = 2 * len(moves)
+    config = replace(
+        eval_config([sanity_level(games=games_per_level), elo_level(games=games_per_level)]),
+        max_ply=1,
+        opening_fens=tuple(openings[index] for index in opening_indices),
+    )
+    result = run_stockfish_match(
+        config,
+        ScriptedEngine(moves * 2),
+        bot_builder=lambda *_args, **_kwargs: ScriptedBot("mcchess", moves * 2),
+    )
+
+    summary = result["summary"]
+    assert summary["draws"] == 2 * games_per_level
+    assert summary["rule_draws"] == 2 * rule_draws
+    assert summary["max_ply_draws"] == 2 * cap_draws
+    assert summary["score"] == 0.5
+    assert [level["name"] for level in summary["stockfish_levels"]] == [
+        level.name for level in config.stockfish_levels
+    ]
+    for level in summary["stockfish_levels"]:
+        assert (level["rule_draws"], level["max_ply_draws"], level["score"]) == (
+            rule_draws, cap_draws, 0.5,
+        )
+
+    fit = result["metrics"]["elo_estimate"]
+    assert (fit["included_games"], fit["included_max_ply_draws"], fit["score"]) == (
+        games_per_level, cap_draws, 0.5,
+    )
+    write_artifacts(output_dir=tmp_path, config_path=Path("test.yaml"), config=config, result=result)
+    with (tmp_path / "games.csv").open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["Termination"] for row in rows] == [
+        game["termination"] for game in result["games"]
+    ]
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert f"Move-cap draws included at 0.5 points each: {cap_draws}" in report
+    assert "Estimated McChess Elo" not in report
+    assert "Rough 95% interval" not in report
+    assert "| Rule draws | Move-cap draws | Score |" in report
+    assert "| Result | Termination | Winner |" in report
+
+
+def test_stockfish_failure_preserves_prior_capped_game() -> None:
+    config = replace(eval_config([elo_level(), elo_level(1800)]), max_ply=1)
+    result = run_stockfish_match(
+        config,
+        ScriptedEngine([]),
+        bot_builder=lambda *_args, **_kwargs: ScriptedBot("mcchess", ["e2e4"]),
+    )
+
+    assert result["run"]["status"] == "failed"
+    summary = result["summary"]
+    assert (summary["games_completed"], summary["rule_draws"], summary["max_ply_draws"]) == (1, 0, 1)
+    assert [level["games_completed"] for level in summary["stockfish_levels"]] == [1, 0]
+    assert result["metrics"]["elo_estimate"]["included_max_ply_draws"] == 1
+    assert game_summary_rows(result["games"])[1]["Included in Elo"] == "no"
 
 
 def test_run_stockfish_eval_module_loads_config_and_resolves_path(tmp_path: Path) -> None:
@@ -832,6 +903,8 @@ def test_run_stockfish_eval_writes_failed_artifact_on_engine_startup_error(
     result = json.loads((output_dir / "result.json").read_text(encoding="utf-8"))
     assert result["run"]["status"] == "failed"
     assert result["summary"]["games_completed"] == 0
+    assert result["summary"]["rule_draws"] == result["summary"]["max_ply_draws"] == 0
+    assert result["metrics"]["elo_estimate"]["included_max_ply_draws"] == 0
     assert result["summary"]["failure"]["stage"] == "setup"
     assert "PermissionError" in result["summary"]["failure"]["error"]
 
@@ -880,6 +953,26 @@ def test_stockfish_ladder_config_schedules_adjacent_paired_games() -> None:
         (1700, 1800),
         (1800, 1700),
     ]
+
+
+@pytest.mark.parametrize(
+    ("max_ply", "termination", "score"),
+    [(4, "checkmate", 1.0), (3, "max_ply", 0.5)],
+)
+def test_stockfish_ladder_checks_outcome_after_final_ply(
+    max_ply: int, termination: str, score: float,
+) -> None:
+    scheduled = ladder_module.iter_ladder_games(ladder_module.load_config(LADDER_CONFIG_PATH))[0]
+    game = ladder_module.play_ladder_game(
+        ScriptedEngine(["f2f3", "g2g4"]),
+        ScriptedEngine(["e7e5", "d8h4"]),
+        scheduled,
+        max_ply=max_ply,
+        skill_level=20,
+        raw_limit={"time": 1.0},
+    )
+    assert game.termination == termination
+    assert game.higher_elo_score == score
 
 
 def test_stockfish_ladder_report_rejects_real_elo_calibration_claim() -> None:

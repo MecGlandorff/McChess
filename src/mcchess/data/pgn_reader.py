@@ -11,6 +11,7 @@ updated in place so the caller can write a manifest.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import TextIO, TypedDict
 
 import chess.pgn
@@ -39,11 +40,35 @@ class PgnCounters(TypedDict):
     positions_emitted: int
 
 
+@dataclass(frozen=True)
+class PgnSampleGame:
+    """A valid mainline and the samples produced from it."""
+
+    starting_fen: str
+    result: str
+    samples: list[PgnSample]
+
+
 def iter_samples(
     stream: TextIO,
     counters: PgnCounters,
     filters: Mapping[str, object] | None = None,
 ) -> Iterator[PgnSample]:
+    for game in iter_sample_games(stream, counters, filters):
+        counters["games_used"] += 1
+        counters["positions_emitted"] += len(game.samples)
+        yield from game.samples
+
+
+def iter_sample_games(
+    stream: TextIO,
+    counters: PgnCounters,
+    filters: Mapping[str, object] | None = None,
+) -> Iterator[PgnSampleGame]:
+    """Yield whole validated games and count reads and parse/filter skips.
+
+    The caller counts games and positions kept after any deduplication.
+    """
     game_index = -1
     while True:
         game = chess.pgn.read_game(stream)
@@ -85,9 +110,8 @@ def iter_samples(
             counters["games_skipped_corrupt"] += 1
             continue
 
-        counters["games_used"] += 1
-        counters["positions_emitted"] += len(buf)
-        yield from buf
+        starting_fen = buf[0]["fen"] if buf else board.fen()
+        yield PgnSampleGame(starting_fen=starting_fen, result=result, samples=buf)
 
 
 def new_counters() -> PgnCounters:

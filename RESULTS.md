@@ -36,10 +36,9 @@ The [October 28 paired-opening benchmark](reports/2026-10-28-stockfish-resnet-c-
 evaluates the same epoch-30 model with MCTS-1000/batch 8 across ten Stockfish 18
 `UCI_Elo` levels from 1400 to 3190, at one second per opponent move. Twenty
 games per level cover ten fixed openings with swapped colors. Its 200 games
-finished **112 W / 46 D / 42 L, 67.5% score**, with no 400-ply cap draws.
-The rough local estimate is **2653 (2571–2736)**; the interval does not account
-for all opening dependencies or calibration uncertainty. The report includes
-the preceding 12-game probe, including its two 180-ply adjudications.
+finished **112 W / 46 D / 42 L, 67.5% score**. All 46 draws came from chess
+rules. The report includes the preceding 12-game probe, in which two of six
+draws were 180-ply adjudications.
 
 The changed openings, level range, and move cap prevent a direct improvement
 claim against the earlier runs below. No engine output or benchmark result is
@@ -50,15 +49,14 @@ settings 1600–2500 at one second per opponent move. Two full-strength sanity
 games are excluded from these rows. Runs use the standard initial position,
 alternating colors, and a 180-ply draw cap.
 
-| Checkpoint / search | W / D / L (included games) | Score | Rough local UCI estimate (95% interval) | Report |
-|---|---|---:|---|---|
-| ResNet-C epoch 30 / MCTS-1000, batch 8 | 150 / 37 / 13 | 84.25% | 2480 (2408–2557) | [2026-08-12](reports/2026-08-12-stockfish-mcts1000-resnet-c-epoch30-200games.md) |
-| ResNet-C epoch 22 / MCTS-1000, batch 8 | 153 / 33 / 14 | 84.75% | 2489 (2415–2566) | [2026-07-16](reports/2026-07-16-stockfish-mcts1000-resnet-c-epoch22-200games.md) |
-| ResNet-B / MCTS-200 | 95 / 53 / 52 | 60.75% | 2171 (2110–2233) | [2026-06-19](reports/2026-06-19-stockfish-mcts200-resnet-b-200games.md) |
+| Checkpoint / search | W / D / L (included games) | Score | Report |
+|---|---|---:|---|
+| ResNet-C epoch 30 / MCTS-1000, batch 8 | 150 / 37 / 13 | 84.25% | [2026-08-12](reports/2026-08-12-stockfish-mcts1000-resnet-c-epoch30-200games.md) |
+| ResNet-C epoch 22 / MCTS-1000, batch 8 | 153 / 33 / 14 | 84.75% | [2026-07-16](reports/2026-07-16-stockfish-mcts1000-resnet-c-epoch22-200games.md) |
+| ResNet-B / MCTS-200 | 95 / 53 / 52 | 60.75% | [2026-06-19](reports/2026-06-19-stockfish-mcts200-resnet-b-200games.md) |
 
-These estimates describe this Stockfish handicap protocol, not FIDE, Lichess,
-CCRL, or general engine strength. The epoch-22 and epoch-30 intervals overlap;
-these separate runs do not establish an improvement or regression. The smaller
+These scores describe the configured Stockfish handicap games. The epoch-22
+and epoch-30 runs provide no evidence of an improvement or regression. The smaller
 [22-game epoch-30 diagnostic](reports/2026-08-11-stockfish-mcts1000-resnet-c-epoch30-22games.md)
 is retained alongside the completed run.
 

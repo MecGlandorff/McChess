@@ -268,15 +268,22 @@ def test_supervised_training_script_writes_artifacts(tmp_path: Path) -> None:
     assert checkpoint["epoch"] == 1
     assert checkpoint["global_step"] == 2
     assert isinstance(checkpoint["optimizer_state_dict"], dict)
+    assert checkpoint["train_sampler_state"].dtype == torch.uint8
     assert checkpoint["metrics"]["epoch"] == 1
     assert checkpoint["completed_at"] is not None
 
     latest_checkpoint = torch.load(output_dir / "checkpoint_latest.pt", map_location="cpu")
     assert latest_checkpoint["epoch"] == 1
     assert latest_checkpoint["completed_at"] == checkpoint["completed_at"]
+    epoch_checkpoint = torch.load(output_dir / "checkpoint_epoch_001.pt", map_location="cpu")
+    for saved in (latest_checkpoint, epoch_checkpoint):
+        assert torch.equal(saved["train_sampler_state"], checkpoint["train_sampler_state"])
 
 
-def test_supervised_training_script_resumes_from_checkpoint(tmp_path: Path) -> None:
+@pytest.mark.parametrize("legacy", [False, True], ids=["with-shuffle-state", "legacy"])
+def test_supervised_training_script_resumes_from_checkpoint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], legacy: bool,
+) -> None:
     script = load_script_module()
     train_path = tmp_path / "train.jsonl"
     val_path = tmp_path / "val.jsonl"
@@ -298,7 +305,13 @@ def test_supervised_training_script_resumes_from_checkpoint(tmp_path: Path) -> N
     resume_config = yaml.safe_load(first_config_path.read_text(encoding="utf-8"))
     resume_config["output_dir"] = str(resume_output_dir)
     resume_config["epochs"] = 2
-    resume_config["resume_from_checkpoint"] = str(first_output_dir / "checkpoint_latest.pt")
+    checkpoint_path = first_output_dir / "checkpoint_latest.pt"
+    if legacy:
+        checkpoint = torch.load(checkpoint_path, map_location="cpu")
+        checkpoint.pop("train_sampler_state")
+        checkpoint_path = tmp_path / "legacy.pt"
+        torch.save(checkpoint, checkpoint_path)
+    resume_config["resume_from_checkpoint"] = str(checkpoint_path)
     resume_config["lr_scheduler"] = "cosine"
     resume_config["warmup_steps"] = 1
     resume_config["min_learning_rate"] = 0.0001
@@ -313,8 +326,54 @@ def test_supervised_training_script_resumes_from_checkpoint(tmp_path: Path) -> N
     assert status["resumed_from_epoch"] == 1
     assert status["resumed_global_step"] == 2
     assert status["optimizer_restored"] is True
+    assert status["shuffle_restored"] is not legacy
+    assert ("starting a new seeded shuffle" in capsys.readouterr().err) is legacy
     assert status["last_completed_epoch"] == 2
     assert status["latest_checkpoint_path"] == str(resume_output_dir / "checkpoint_latest.pt")
+
+
+@pytest.mark.parametrize("num_workers", [0, 1], ids=["main-process", "persistent-worker"])
+def test_resume_preserves_epoch_sample_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, num_workers: int,
+) -> None:
+    script = load_script_module()
+    train_path = tmp_path / "train.jsonl"
+    output_dir = tmp_path / "uninterrupted"
+    config_path = tmp_path / "train.yaml"
+    write_shard(train_path, count=6)
+    write_train_config(
+        config_path,
+        train_path=train_path,
+        val_path=tmp_path / "unused_val.jsonl",
+        output_dir=output_dir,
+        epochs=2,
+    )
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["num_workers"] = num_workers
+    config.pop("val_path")
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    order: list[int] = []
+    original_loss = script.policy_value_loss
+
+    def record_loss(policy_logits, value, policy_targets, value_targets, **kwargs):
+        order.extend(policy_targets.tolist())
+        return original_loss(policy_logits, value, policy_targets, value_targets, **kwargs)
+
+    monkeypatch.setattr(script, "policy_value_loss", record_loss)
+    script.run_training(config_path)
+    first_epoch, second_epoch = order[:6], order[6:]
+    assert len(first_epoch) == len(second_epoch) == 6
+    assert sorted(first_epoch) == sorted(second_epoch)
+    assert first_epoch != second_epoch
+
+    order.clear()
+    config["output_dir"] = str(tmp_path / "resumed")
+    config["resume_from_checkpoint"] = str(output_dir / "checkpoint_epoch_001.pt")
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    script.run_training(config_path)
+
+    assert order == second_epoch
 
 
 def test_supervised_training_script_keeps_epoch_checkpoint_after_failure(

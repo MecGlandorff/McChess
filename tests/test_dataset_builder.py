@@ -1,5 +1,10 @@
+import hashlib
 import json
 import textwrap
+from itertools import islice
+from pathlib import Path
+
+import chess
 
 from mcchess.data import build_dataset
 
@@ -13,7 +18,23 @@ DRAW = textwrap.dedent("""\
 
 
 def write_pgn(path, n_games):
-    path.write_text("\n".join(DRAW.format(i=i) for i in range(n_games)))
+    board = chess.Board()
+    lines = (
+        board.variation_san([white, black])
+        for white in board.legal_moves
+        for black in black_replies(board, white)
+    )
+    records = [
+        DRAW.format(i=i).replace("1. e4 e5 2. Nf3 Nf6", line)
+        for i, line in enumerate(islice(lines, n_games))
+    ]
+    path.write_text("\n".join(records), encoding="utf-8")
+
+
+def black_replies(board: chess.Board, white: chess.Move) -> list[chess.Move]:
+    after_white = board.copy()
+    after_white.push(white)
+    return list(after_white.legal_moves)
 
 
 def build(tmp_path, *, n_games=10, seed=0, name="ds"):
@@ -55,6 +76,8 @@ def test_writes_shards_and_manifest(tmp_path):
     assert m["num_games_skipped_corrupt"] == 0
     assert m["num_games_skipped_unknown_result"] == 0
     assert m["num_games_skipped_filter"] == 0
+    assert m["num_duplicate_games"] == 0
+    assert m["schema_version"] == 2
     assert m["split_seed"] == 0
     assert m["split"]["ratios"] == [0.6, 0.2, 0.2]
 
@@ -86,6 +109,51 @@ def test_manifest_counts_match_files(tmp_path):
                 for split in ("train", "val", "test"))
     assert m["num_positions"] == total
     assert m["num_games_used"] + m["num_games_skipped"] == m["num_games_raw"]
+
+
+def test_normalized_mainline_duplicates_and_conflicting_results(tmp_path):
+    pgn = tmp_path / "games.pgn"
+    original = DRAW.format(i=0)
+    duplicate = DRAW.format(i=1).replace("e4 e5", "e4 {comment} (1. d4) e5")
+    conflicting = DRAW.format(i=2).replace("1/2-1/2", "1-0")
+    conflicting_duplicate = conflicting.replace("Draw 2", "Another export")
+    later_start = chess.Board()
+    later_start.halfmove_clock = 1
+    other_setup = DRAW.format(i=4).replace(
+        '[Result "1/2-1/2"]', f'[Result "1/2-1/2"]\n[SetUp "1"]\n[FEN "{later_start.fen()}"]',
+    )
+    pgn.write_text(
+        "\n".join([original, duplicate, conflicting, conflicting_duplicate, other_setup]),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    manifest_path = build_dataset(pgn, out, out / "manifest.json", split_ratios=(0.8, 0.1, 0.1))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert manifest["duplicate_policy"] == "keep_first_per_starting_fen_mainline_and_result"
+    assert manifest["num_games_raw"] == 5
+    assert manifest["num_games_used"] == 3
+    assert manifest["num_games_skipped"] == manifest["num_duplicate_games"] == 2
+    assert manifest["num_positions"] == 12
+    val_rows = read_jsonl(out / "val.jsonl")
+    assert {(row["game_id"], row["result"]) for row in val_rows} == {
+        ("g000000", "1/2-1/2"), ("g000002", "1-0"),
+    }
+    assert {row["game_id"] for row in read_jsonl(out / "train.jsonl")} == {"g000004"}
+
+
+def test_source_checksum_hashes_raw_bytes_without_read_bytes(tmp_path, monkeypatch):
+    pgn = tmp_path / "games.pgn"
+    raw = DRAW.format(i=0).replace("Draw", "Échecs").replace("\n", "\r\n").encode("utf-8")
+    pgn.write_bytes(raw)
+
+    def disallow_read_bytes(_path: Path) -> bytes:
+        raise AssertionError("dataset builder must stream the PGN checksum")
+
+    monkeypatch.setattr(Path, "read_bytes", disallow_read_bytes)
+    manifest_path = build_dataset(pgn, tmp_path / "out", tmp_path / "manifest.json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["source_checksum"] == hashlib.sha256(raw).hexdigest()
 
 
 def test_progress_enabled_build_writes_dataset(tmp_path):
@@ -151,7 +219,7 @@ def test_rating_filter_is_applied_and_counted(tmp_path):
 
         1. e4 e5 1-0
         """)
-    (tmp_path / "raw.pgn").write_text("\n".join([accepted, rejected]))
+    (tmp_path / "raw.pgn").write_text("\n".join([rejected, accepted]))
     out = tmp_path / "processed" / "ds"
     manifest_path = tmp_path / "manifests" / "ds.json"
     build_dataset(
@@ -168,3 +236,4 @@ def test_rating_filter_is_applied_and_counted(tmp_path):
     assert m["num_games_used"] == 1
     assert m["num_games_skipped_filter"] == 1
     assert m["num_games_skipped"] == 1
+    assert m["num_duplicate_games"] == 0

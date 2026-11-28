@@ -59,18 +59,18 @@ four by insufficient material, four by stalemate, and two by the fifty-move
 rule. All nine draws at 3190 were repetitions. Longest game: 314 played plies;
 illegal moves and move-cap draws: **0**.
 
-The runner estimates **2653**, with a rough 95% logistic-model interval of
-**2571–2736**. This describes the configured Stockfish handicap benchmark,
-not FIDE, Lichess, CCRL, or general engine strength. The interval does not cover
-all dependencies from repeated openings or engine state, or uncertainty in the
-handicap calibration. The higher score at 3190 than at 3000 is an observed
-small-sample result, not evidence that the levels are reversed.
+The archived result JSON preserves the local logistic fit under
+`metrics.elo_estimate`. Zero capped games contributed. Stockfish 18 maps
+`UCI_Elo` to a skill setting, and this one-second-per-move protocol has no
+independent rating calibration. The model interval omits dependence from
+repeated openings and engine state, as well as handicap calibration uncertainty.
+The score at 3190 reflects a sample of 20 games.
+[Stockfish 18 source](https://github.com/official-stockfish/Stockfish/blob/sf_18/src/search.h).
 
 The model is identical to the [August run](2026-08-12-stockfish-mcts1000-resnet-c-epoch30-200games.md).
-Different openings, opponent levels, and move caps prevent an improvement claim
-from comparing 2653 with its earlier 2480 estimate. No full-strength sanity
-games were included in this October schedule; the earlier full-strength losses
-remain documented.
+The runs used different openings, opponent levels, and move caps. The October
+schedule omitted full-strength sanity games. The August report records the
+earlier full-strength losses.
 
 ## Preceding 12-Game Probe (October 27)
 
@@ -86,10 +86,8 @@ from 22:02:11 to 22:33:52 UTC (1,901.78 seconds), using the same code commit.
 | 2800 | 0 | 3 | 1 | 37.5% | 2 |
 
 Total: 4 W / 6 D / 2 L, 58.33%. Games 9 and 11 were nonterminal at the cap and
-received 0.5 under the recorded protocol. All 1,340 plies replay legally. The
-saved estimate, 2671 (2453–2899), is retained as a small-sample diagnostic.
-[Issue #50](https://github.com/MecGlandorff/McChess/issues/50) tracks separate
-reporting of capped games; it does not require correcting the 200-game result.
+received 0.5 under the recorded protocol. Both contributed to the local fit
+preserved in the probe JSON. All 1,340 plies replay legally.
 
 ## Reproduction And Artifact Handling
 

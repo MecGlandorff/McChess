@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import random
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any, Protocol
@@ -51,7 +52,6 @@ def run_stockfish_match(
     start_time = time.perf_counter()
     agent = bot_builder(config.agent, default_seed=config.seed)
     games: list[StockfishGameRecord] = []
-    wins = draws = losses = 0
     illegal_moves = 0
     status = "completed"
     failure: dict[str, Any] | None = None
@@ -81,18 +81,7 @@ def run_stockfish_match(
             }
             break
 
-        if game.mcchess_score == 1.0:
-            wins += 1
-        elif game.mcchess_score == 0.5:
-            draws += 1
-        elif game.mcchess_score == 0.0:
-            losses += 1
-        else:
-            raise RuntimeError("completed game has no McChess score")
-
     completed_at = dt.datetime.now(dt.timezone.utc).isoformat()
-    completed_games = wins + draws + losses
-    score = (wins + 0.5 * draws) / completed_games if completed_games else 0.0
     options_data = list(
         stockfish_available_options
         if stockfish_available_options is not None
@@ -123,11 +112,8 @@ def run_stockfish_match(
         },
         summary={
             "games_scheduled": config.num_games,
-            "games_completed": completed_games,
-            "wins": wins,
-            "draws": draws,
-            "losses": losses,
-            "score": score,
+            **_score_summary(games),
+            "stockfish_levels": _level_summaries(config, games),
             "illegal_moves": illegal_moves,
             "failure": failure,
         },
@@ -177,17 +163,54 @@ def setup_failure_result(
         },
         summary={
             "games_scheduled": config.num_games,
-            "games_completed": 0,
-            "wins": 0,
-            "draws": 0,
-            "losses": 0,
-            "score": 0.0,
+            **_score_summary([]),
+            "stockfish_levels": _level_summaries(config, []),
             "illegal_moves": 0,
             "failure": failure,
         },
         metrics={"elo_estimate": asdict(insufficient_elo_estimate())},
         games=[],
     )
+
+
+def _score_summary(games: Sequence[StockfishGameRecord]) -> dict[str, int | float]:
+    scores: Counter[float] = Counter()
+    max_ply_draws = 0
+    for game in games:
+        if game.status != "completed":
+            continue
+        if game.mcchess_score not in (0.0, 0.5, 1.0):
+            raise RuntimeError("completed game has no valid McChess score")
+        scores[game.mcchess_score] += 1
+        max_ply_draws += int(game.mcchess_score == 0.5 and game.termination == "max_ply")
+
+    completed = scores.total()
+    return {
+        "games_completed": completed,
+        "wins": scores[1.0],
+        "draws": scores[0.5],
+        "rule_draws": scores[0.5] - max_ply_draws,
+        "max_ply_draws": max_ply_draws,
+        "losses": scores[0.0],
+        "score": (scores[1.0] + 0.5 * scores[0.5]) / completed if completed else 0.0,
+    }
+
+
+def _level_summaries(
+    config: StockfishEvalConfig, games: Sequence[StockfishGameRecord],
+) -> list[dict[str, object]]:
+    summaries: list[dict[str, object]] = []
+    start = 0
+    for level in config.stockfish_levels:
+        end = start + level.games
+        summaries.append({
+            "name": level.name,
+            "stockfish_elo": level.stockfish_elo,
+            "games_scheduled": level.games,
+            **_score_summary(games[start:end]),
+        })
+        start = end
+    return summaries
 
 
 __all__ = [

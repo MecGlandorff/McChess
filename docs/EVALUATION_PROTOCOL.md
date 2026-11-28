@@ -126,6 +126,10 @@ For score percentage, use:
 score = (wins + 0.5 * draws) / games
 ```
 
+The arena and Stockfish summaries report `rule_draws` and `max_ply_draws`.
+Both contribute to `draws` and award 0.5 points each. An outcome reached on
+the last allowed ply takes precedence over the cap.
+
 ## Supervised Checkpoint Evaluation
 
 Use `python -m mcchess.eval.supervised` for held-out supervised policy/value
@@ -238,11 +242,19 @@ The default protocol:
 - records per-game White, Black, result, winner, winner name, and McChess score
 - records per-game starting FEN and opening index
 - excludes full-strength sanity games from Elo estimation
-- estimates a rough local McChess rating only from completed `UCI_Elo` games
+- fits a local logistic score model using eligible completed `UCI_Elo` games
 
-Report this result as a local Stockfish-UCI handicap benchmark estimate under
-the exact config and Stockfish search limit, for example `time=1.0s/move`. Do
-not describe it as Lichess Elo, FIDE Elo, or general engine strength.
+Report W/D/L and score by handicap level alongside the exact Stockfish search
+limit, for example `time=1.0s/move`. Stockfish summaries record these counts
+under `summary.stockfish_levels` in config order. The CSV and Markdown game
+tables include termination reasons.
+
+The fit under `metrics.elo_estimate` in `result.json` is a diagnostic for the
+recorded handicap settings. It assumes those settings form an Elo scale under
+the configured limit. The interval omits opponent calibration uncertainty and
+dependence across games. `included_max_ply_draws` counts capped games that
+contribute 0.5 each to the fit. The Markdown report gives that count and the
+location of the fit.
 If setup fails after the config has loaded, the runner writes a schema-v2
 failed result with the setup error, then re-raises the exception.
 
@@ -287,6 +299,8 @@ Evaluation result files use schema version 2 and should include:
     "games_completed": 0,
     "wins": 0,
     "draws": 0,
+    "rule_draws": 0,
+    "max_ply_draws": 0,
     "losses": 0,
     "score": 0.0,
     "illegal_moves": 0
