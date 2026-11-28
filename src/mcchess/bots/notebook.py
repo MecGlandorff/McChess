@@ -53,13 +53,13 @@ class NotebookChessGame:
     status: str = field(init=False, default="Your move.")
 
     def __post_init__(self) -> None:
-        if self.board.turn != self.human_color and not self.board.is_game_over(claim_draw=True):
+        if self.board.turn != self.human_color and not self.board.is_game_over(claim_draw=False):
             self.status = self._bot_move()
 
     def play(self, move_text: str) -> "NotebookChessGame":
         """Apply one human move and answer with the bot's reply."""
 
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over(claim_draw=False):
             self.status = self._game_over_message()
         else:
             try:
@@ -79,7 +79,7 @@ class NotebookChessGame:
         MCTS reply starts.
         """
 
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over(claim_draw=False):
             self.status = self._game_over_message()
             return False
         if move not in self.board.legal_moves:
@@ -88,7 +88,7 @@ class NotebookChessGame:
 
         played = f"You played {self.board.san(move)}."
         self.board.push(move)
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over(claim_draw=False):
             self.status = f"{played} {self._game_over_message()}"
         elif reply:
             self.status = f"{played} {self._bot_move()}"
@@ -99,7 +99,7 @@ class NotebookChessGame:
     def apply_bot_move(self) -> None:
         """Let the bot move from the current board position."""
 
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over(claim_draw=False):
             self.status = self._game_over_message()
             return
         if self.board.turn == self.human_color:
@@ -119,14 +119,14 @@ class NotebookChessGame:
             raise ValueError(f"bot returned illegal move {move.uci()}")
         text = f"Bot played {self.board.san(move)}."
         self.board.push(move)
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over(claim_draw=False):
             text = f"{text} {self._game_over_message()}"
         return text
 
     def _game_over_message(self) -> str:
-        outcome = self.board.outcome(claim_draw=True)
+        outcome = self.board.outcome(claim_draw=False)
         termination = outcome.termination.name.lower() if outcome is not None else "unknown"
-        return f"Game over: {self.board.result(claim_draw=True)} ({termination})."
+        return f"Game over: {self.board.result(claim_draw=False)} ({termination})."
 
     def _repr_svg_(self) -> str:
         return chess.svg.board(
@@ -174,7 +174,7 @@ class ClickableChessBoard:
 
         clicked = chess.parse_square(square) if isinstance(square, str) else square
         board = self.game.board
-        if board.is_game_over(claim_draw=True):
+        if board.is_game_over(claim_draw=False):
             self._refresh()
             return
 
@@ -189,7 +189,7 @@ class ClickableChessBoard:
             move = self._build_move(self._selected, clicked)
             self._selected = None
             moved = self.game.apply_human_move(move, reply=False)
-            if moved and not self.game.board.is_game_over(claim_draw=True):
+            if moved and not self.game.board.is_game_over(claim_draw=False):
                 self._refresh()
                 self.game.apply_bot_move()
         self._refresh()

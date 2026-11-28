@@ -42,9 +42,14 @@ nonterminal games as draws at `max_ply`, and writes `result.json` under
 Aggregate wins, draws, losses, and score are from the named `agent`
 perspective, not always from White's perspective.
 
-In both arena and Stockfish games, a `python-chess` outcome (with claimable
-draws enabled) reached on the final allowed ply takes precedence over the
-`max_ply` draw adjudication.
+Arena, Stockfish games, and MCTS resolve automatic outcomes through
+`python-chess`. Fivefold repetition and 75 moves without a pawn move or capture
+are automatic draws. The runners have no draw-claim action, so positions
+eligible for a threefold or fifty-move claim remain in play. An automatic
+outcome reached on the last allowed ply takes precedence over the `max_ply`
+draw. New results record `python_chess_automatic_outcome_or_max_ply_draw`.
+Historical artifacts with `python_chess_outcome_or_max_ply_draw` used
+`claim_draw=True` and could end a game based on a possible next move.
 
 `move_delay_seconds` may be used to pace live move printing for watchable local
 demos. It is not a compute budget and should not be interpreted as engine
@@ -267,6 +272,28 @@ protocol.
 Stockfish-vs-Stockfish self-consistency check for adjacent `UCI_Elo` levels
 under the same local limit. It is not a calibration to Lichess, FIDE, CCRL, or
 McChess strength.
+
+## Continuing the October 2026 benchmark
+
+Run the two workers from the repository root in separate terminals, with
+`STOCKFISH_PATH` set to the original Stockfish 18 AVX2 executable. Use the same
+output directory for both workers and the report. Start a new directory if
+the source, configuration, or code commit changes.
+
+```powershell
+poetry run python -m mcchess.eval.stockfish_continue --worker 0 --output-dir runs/october_draw_continuations --keep-awake
+poetry run python -m mcchess.eval.stockfish_continue --worker 1 --output-dir runs/october_draw_continuations --keep-awake
+poetry run python -m mcchess.eval.stockfish_continue --report --output-dir runs/october_draw_continuations
+```
+
+The workers continue the 38 prematurely adjudicated games from their recorded
+move history with the corrected MCTS. The 400-ply cap includes the original
+moves. Stockfish starts with a fresh process for each continuation. The
+workers save each completed game and retain failed attempts separately.
+Rerunning a worker with the same output directory skips its validated
+completed games. Once all 38 games pass replay, the summary replaces only
+their original half-points to calculate a fixed-prefix score. A full rerun
+would also measure changes in moves before those stopping positions.
 
 ## Result JSON Fields
 

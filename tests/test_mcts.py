@@ -156,3 +156,25 @@ def test_mcts_config_rejects_invalid_values() -> None:
         MCTSConfig(c_puct=0.0)
     with pytest.raises(ValueError, match="inference_batch_size"):
         MCTSConfig(inference_batch_size=0)
+
+
+@pytest.mark.parametrize("batch_size", [1, 2])
+@pytest.mark.parametrize("halfmove_clock", [98, 99, 100, 149])
+def test_mcts_searches_claimable_positions_and_values_automatic_draws(
+    batch_size: int, halfmove_clock: int,
+) -> None:
+    board = chess.Board(f"7k/8/8/8/8/8/8/KR6 w - - {halfmove_clock} 1")
+    move = chess.Move.from_uci("b1b2")
+    model = FixedPolicyValueModel(preferred_logits(board, move.uci()), value=0.75)
+    result = MCTSSearch(
+        model, torch.device("cpu"), MCTSConfig(simulations=1, inference_batch_size=batch_size),
+    ).search(board)
+
+    stat = next(stat for stat in result.root_stats if stat.move == move)
+    assert result.move == move
+    if halfmove_clock == 149:
+        assert model.calls == 1
+        assert stat.mean_value == 0.0
+    else:
+        assert model.calls == 2
+        assert stat.mean_value == pytest.approx(-0.75)

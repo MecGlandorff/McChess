@@ -156,7 +156,7 @@ class MCTSSearch:
         )
 
     def _evaluate_node(self, node: SearchNode, board: chess.Board) -> float:
-        outcome = board.outcome(claim_draw=True)
+        outcome = board.outcome(claim_draw=False)
         if outcome is not None:
             node.expanded = True
             node.terminal = True
@@ -294,7 +294,7 @@ class MCTSSearch:
     def _evaluate_pending_leaves(self, pending: Sequence[_PendingLeaf]) -> None:
         groups_by_node: dict[int, _PendingLeafGroup] = {}
         for leaf in pending:
-            outcome = leaf.board.outcome(claim_draw=True)
+            outcome = leaf.board.outcome(claim_draw=False)
             if outcome is not None:
                 leaf.node.expanded = True
                 leaf.node.terminal = True

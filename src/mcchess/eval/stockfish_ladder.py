@@ -15,6 +15,7 @@ import chess.engine
 from tqdm.auto import tqdm  # type: ignore[import-untyped]
 import yaml  # type: ignore[import-untyped]
 
+from mcchess.eval.common import DRAW_RULE
 from mcchess.eval.common import git_commit as current_git_commit
 from mcchess.eval.common import load_yaml_mapping, write_csv, write_json_atomic, write_text_atomic
 from mcchess.eval.schema import result_envelope
@@ -28,7 +29,6 @@ SCOPE_NOTE = (
     "configured Stockfish handicap levels under this local limit. It is not "
     "calibration to Lichess, FIDE, CCRL, or McChess strength."
 )
-DRAW_RULE = "python_chess_outcome_or_max_ply_draw"
 COLOR_POLICY = "paired_colors_per_adjacent_uci_elo_pair"
 OPENING_PROTOCOL = "standard_initial_position"
 GAME_CSV_FIELDS = [
@@ -196,7 +196,7 @@ def play_ladder_game(
 
     limit = stockfish_engine_limit(raw_limit)
     while len(moves) < max_ply:
-        outcome = board.outcome(claim_draw=True)
+        outcome = board.outcome(claim_draw=False)
         if outcome is not None:
             return _completed_record(
                 scheduled=scheduled,
@@ -249,7 +249,7 @@ def play_ladder_game(
         board.push(move)
         moves.append(move.uci())
 
-    outcome = board.outcome(claim_draw=True)
+    outcome = board.outcome(claim_draw=False)
     return _completed_record(
         scheduled=scheduled,
         board=board,

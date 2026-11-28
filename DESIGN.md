@@ -127,7 +127,8 @@ PUCT = Q(s,a) + c_puct * P(s,a) * sqrt(N(s)) / (1 + N(s,a))
 Search evaluates the root, runs a fixed number of simulations, and selects a
 root move by visits, then mean value and prior. Values change sign at every
 backup ply. Terminal outcomes use game rules rather than neural evaluation.
-Board copies retain move history for repetition and claimable draws.
+Board copies retain move history so search detects automatic fivefold repetition.
+Search continues through positions where a draw could be claimed.
 
 Model calls use `torch.inference_mode()`; checkpoint loading also sets eval
 mode. Direct `MCTSSearch` callers must provide an eval-mode model themselves.

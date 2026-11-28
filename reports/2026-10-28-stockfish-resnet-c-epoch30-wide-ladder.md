@@ -56,7 +56,9 @@ there are only two games per opening at each level.
 
 All 154 decisive games ended by checkmate. Draws were 36 by claimable repetition,
 four by insufficient material, four by stalemate, and two by the fifty-move
-rule. All nine draws at 3190 were repetitions. Longest game: 314 played plies;
+rule. In all 38 claimable draws, the qualifying condition required a possible
+next move. These results record the historical protocol. All nine draws at 3190
+were repetitions. Longest game: 314 played plies;
 illegal moves and move-cap draws: **0**.
 
 The archived result JSON preserves the local logistic fit under

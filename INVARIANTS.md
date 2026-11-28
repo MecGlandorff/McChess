@@ -107,6 +107,7 @@ external best-move labels.
 
 - Reported arena results must include opponent, checkpoint, seed, number of games, color policy, max ply, draw rules, and MCTS budget.
 - Rule draws and move-cap adjudications each score half a point and have
-  separate counts. An outcome on the final allowed ply takes precedence.
+  separate counts. An automatic outcome on the final allowed ply takes precedence.
+  Claimable positions remain in play in evaluation and MCTS.
 - Illegal move count must be zero.
 - Do not claim Elo unless measured by a documented rating protocol.

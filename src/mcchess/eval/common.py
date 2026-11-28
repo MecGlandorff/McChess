@@ -8,9 +8,11 @@ import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import yaml  # type: ignore[import-untyped]
+
+DRAW_RULE: Final[str] = "python_chess_automatic_outcome_or_max_ply_draw"
 
 
 def load_yaml_mapping(path: str | Path) -> dict[str, Any]:

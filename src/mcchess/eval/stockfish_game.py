@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 
 import chess
 
@@ -16,23 +17,38 @@ from mcchess.eval.stockfish_utils import UciEngine
 from mcchess.eval.stockfish_utils import engine_limit as stockfish_engine_limit
 
 
+def replay_moves(starting_fen: str, moves: Sequence[str]) -> chess.Board:
+    """Replay legal game moves with full history under automatic-outcome rules."""
+    board = chess.Board(starting_fen)
+    for uci in moves:
+        if board.is_game_over(claim_draw=False):
+            raise ValueError("played moves continue after an automatic outcome")
+        move = board.parse_uci(uci)
+        if not move:
+            raise ValueError("null moves are not legal game moves")
+        board.push(move)
+    return board
+
+
 def play_stockfish_game(
     agent: Bot,
     engine: UciEngine,
     scheduled: ScheduledStockfishGame,
     *,
     max_ply: int,
+    played_moves: Sequence[str] = (),
     move_delay_seconds: float = 0.0,
     move_callback: MoveCallback | None = None,
 ) -> StockfishGameRecord:
-    """Play one McChess-vs-Stockfish game and return a serializable record."""
+    """Play a game, counting any provided UCI move history toward the ply cap."""
 
-    board = chess.Board(scheduled.starting_fen)
+    if len(played_moves) > max_ply:
+        raise ValueError("played moves exceed the ply cap")
+    board = replay_moves(scheduled.starting_fen, played_moves)
+    moves = list(played_moves)
     stockfish_name = scheduled.level.name
     white_name = agent.name if scheduled.mcchess_color == chess.WHITE else stockfish_name
     black_name = agent.name if scheduled.mcchess_color == chess.BLACK else stockfish_name
-    moves: list[str] = []
-
     try:
         engine.configure(scheduled.level.options)
     except Exception as exc:  # noqa: BLE001 - record external engine failures in artifacts.
@@ -50,7 +66,7 @@ def play_stockfish_game(
     limit = stockfish_engine_limit(scheduled.level.limit)
 
     while len(moves) < max_ply:
-        outcome = board.outcome(claim_draw=True)
+        outcome = board.outcome(claim_draw=False)
         if outcome is not None:
             return _completed_record(
                 scheduled=scheduled,
@@ -122,7 +138,7 @@ def play_stockfish_game(
         if move_delay_seconds > 0.0:
             time.sleep(move_delay_seconds)
 
-    outcome = board.outcome(claim_draw=True)
+    outcome = board.outcome(claim_draw=False)
     return _completed_record(
         scheduled=scheduled,
         mcchess_color=scheduled.mcchess_color,
