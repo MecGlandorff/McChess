@@ -36,9 +36,10 @@ The [October 28 paired-opening benchmark](reports/2026-10-28-stockfish-resnet-c-
 evaluates the same epoch-30 model with MCTS-1000/batch 8 across ten Stockfish 18
 `UCI_Elo` levels from 1400 to 3190, at one second per opponent move. Twenty
 games per level cover ten fixed openings with swapped colors. Its 200 games
-finished **112 W / 46 D / 42 L, 67.5% score**. All 46 draws came from chess
-rules. The report includes the preceding 12-game probe, in which two of six
-draws were 180-ply adjudications.
+finished **112 W / 46 D / 42 L, 67.5% score** under the historical draw
+protocol. Of the 46 draws, 38 stopped when a possible next move would have
+allowed a draw claim. The preceding 12-game probe included two such draws
+and two 180-ply adjudications.
 
 The changed openings, level range, and move cap prevent a direct improvement
 claim against the earlier runs below. No engine output or benchmark result is
@@ -47,7 +48,8 @@ used for training, checkpoint selection, or hyperparameter tuning.
 Each earlier run below includes 200 handicap games against Stockfish 18 `UCI_Elo`
 settings 1600–2500 at one second per opponent move. Two full-strength sanity
 games are excluded from these rows. Runs use the standard initial position,
-alternating colors, and a 180-ply draw cap.
+alternating colors, and a 180-ply draw cap. They also used the historical
+claimable-draw protocol.
 
 | Checkpoint / search | W / D / L (included games) | Score | Report |
 |---|---|---:|---|

@@ -82,7 +82,15 @@ def test_play_game_records_checkmate_from_agent_perspective() -> None:
         ),
         pytest.param(
             "7k/8/8/8/8/8/8/KR6 w - - 98 1",
-            "b1b2", "1/2-1/2", None, "fifty_moves", id="claimable-draw",
+            "b1b2", "1/2-1/2", None, "max_ply", id="fifty-move-claim-next-ply",
+        ),
+        pytest.param(
+            "7k/8/8/8/8/8/8/KR6 w - - 99 1",
+            "b1b2", "1/2-1/2", None, "max_ply", id="fifty-move-claim-available",
+        ),
+        pytest.param(
+            "7k/8/8/8/8/8/8/KR6 w - - 149 1",
+            "b1b2", "1/2-1/2", None, "seventyfive_moves", id="automatic-draw",
         ),
         pytest.param(
             chess.STARTING_FEN,
@@ -99,7 +107,7 @@ def test_play_game_records_outcome_at_ply_limit(
     termination: str,
 ) -> None:
     board = chess.Board(starting_fen)
-    assert board.outcome(claim_draw=True) is None
+    assert board.outcome(claim_draw=False) is None
     agent = ScriptedBot("agent", [move_uci] if board.turn == agent_color else [])
     opponent = ScriptedBot("opponent", [move_uci] if board.turn != agent_color else [])
 
@@ -344,3 +352,17 @@ def test_run_arena_module_writes_result_json(tmp_path: Path, monkeypatch: pytest
     assert result["run"]["git_commit"] == "abc123"
     assert result["config"]["agent"]["kind"] == "material"
     assert len(result["games"]) == 2
+
+
+def test_arena_continues_past_threefold_until_fivefold() -> None:
+    game = play_game(
+        ScriptedBot("agent", ["g1f3", "f3g1"] * 4),
+        ScriptedBot("opponent", ["g8f6", "f6g8"] * 4),
+        game_index=0,
+        agent_color=chess.WHITE,
+        max_ply=16,
+    )
+
+    assert game.ply_count == 16
+    assert game.termination == "fivefold_repetition"
+    assert game.agent_score == 0.5

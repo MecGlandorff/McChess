@@ -201,7 +201,15 @@ def test_play_stockfish_game_records_mcchess_white_win() -> None:
         ),
         pytest.param(
             "7k/8/8/8/8/8/8/KR6 w - - 98 1",
-            "b1b2", "1/2-1/2", None, "fifty_moves", id="claimable-draw",
+            "b1b2", "1/2-1/2", None, "max_ply", id="fifty-move-claim-next-ply",
+        ),
+        pytest.param(
+            "7k/8/8/8/8/8/8/KR6 w - - 99 1",
+            "b1b2", "1/2-1/2", None, "max_ply", id="fifty-move-claim-available",
+        ),
+        pytest.param(
+            "7k/8/8/8/8/8/8/KR6 w - - 149 1",
+            "b1b2", "1/2-1/2", None, "seventyfive_moves", id="automatic-draw",
         ),
         pytest.param(
             chess.STARTING_FEN,
@@ -218,7 +226,7 @@ def test_play_stockfish_game_records_outcome_at_ply_limit(
     termination: str,
 ) -> None:
     board = chess.Board(starting_fen)
-    assert board.outcome(claim_draw=True) is None
+    assert board.outcome(claim_draw=False) is None
     level = elo_level(1600, games=1)
     scheduled = ScheduledStockfishGame(
         game_index=0,
@@ -1104,3 +1112,28 @@ def game_record(
         stockfish_options={},
         stockfish_limit={"time": 1.0},
     )
+
+
+@pytest.mark.parametrize(("max_ply", "termination"), [(15, "max_ply"), (16, "fivefold_repetition")])
+def test_stockfish_continuation_preserves_history_and_counts_prefix(
+    max_ply: int, termination: str,
+) -> None:
+    cycle = ["g1f3", "g8f6", "f3g1", "f6g8"]
+    played_moves = cycle + cycle[:3]
+    scheduled = ScheduledStockfishGame(
+        game_index=0, level_game_index=0, level=elo_level(), mcchess_color=chess.WHITE,
+    )
+    expected = (cycle * 4)[:max_ply]
+    remaining = expected[len(played_moves):]
+
+    game = play_stockfish_game(
+        ScriptedBot("agent", remaining[1::2]),
+        ScriptedEngine(remaining[::2]),
+        scheduled,
+        max_ply=max_ply,
+        played_moves=played_moves,
+    )
+
+    assert game.ply_count == max_ply
+    assert game.termination == termination
+    assert game.moves == expected

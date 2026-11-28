@@ -9,11 +9,11 @@ from typing import Any, Final
 import chess
 
 from mcchess.eval.arena import BotConfig
+from mcchess.eval.common import DRAW_RULE as DRAW_RULE
 from mcchess.eval.openings import normalize_opening_fens
 from mcchess.eval.stockfish_utils import EngineOptionValue
 from mcchess.eval.stockfish_utils import engine_limit as stockfish_engine_limit
 
-DRAW_RULE: Final[str] = "python_chess_outcome_or_max_ply_draw"
 COLOR_POLICY: Final[str] = "alternating_mcchess_white_first_global_schedule"
 SCOPE_NOTE: Final[str] = (
     "External Stockfish benchmark only. Do not use Stockfish moves, evaluations, "

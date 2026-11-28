@@ -49,7 +49,7 @@ Both rows below evaluate the published epoch-30 ResNet-C model.
 | Evaluation | Scope | Result |
 |---|---|---|
 | Held-out human moves | First 40,000 positions of the test split | Legal top-1 **50.225%**, top-3 **78.3075%**, top-5 **88.0975%** |
-| External Stockfish benchmark | 200 games, `UCI_Elo` 1400–3190, 10 paired openings | **112 wins / 46 draws / 42 losses; 67.5% score** |
+| Historical Stockfish benchmark | 200 games, `UCI_Elo` 1400–3190, 10 paired openings | **112 wins / 46 draws / 42 losses; 67.5% score** |
 
 The [supervised report](reports/2026-08-11-supervised-resnet-c-epoch30-test-40000.md)
 also records value MSE **0.857878**, against **0.941850** for a constant-zero
@@ -60,7 +60,8 @@ used MCTS-1000, inference batch size 8, `c_puct=1.5`, and Stockfish 18 at
 1.0 second per opponent move. Each level had 20 games: ten fixed openings,
 each played with both colors. McChess scored **60% at UCI 2600** and
 **37.5% at UCI 2800**. No game reached the 400-ply draw cap; all 200 game
-records passed legal replay and result checks.
+records passed legal replay under the original protocol. The original draw
+rule stopped 38 games while a claim was only possible with a next move.
 
 The same model's earlier runs used different openings, levels, and move caps, so their
 scores do not establish model improvement. [RESULTS.md](RESULTS.md) retains

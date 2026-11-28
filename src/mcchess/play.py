@@ -110,7 +110,7 @@ def play_terminal_game(
     game = board.copy(stack=True) if board is not None else chess.Board()
     output_fn(format_board(game, orientation=human_color))
 
-    while not game.is_game_over(claim_draw=True):
+    while not game.is_game_over(claim_draw=False):
         if game.turn == human_color:
             try:
                 move_text = input_fn("Your move (SAN or UCI; 'quit' to stop): ").strip()
@@ -138,9 +138,9 @@ def play_terminal_game(
             output_fn(f"{bot.name} played {san} ({move.uci()}).")
         output_fn(format_board(game, orientation=human_color))
 
-    outcome = game.outcome(claim_draw=True)
+    outcome = game.outcome(claim_draw=False)
     termination = outcome.termination.name.lower() if outcome is not None else "unknown"
-    output_fn(f"Game over: {game.result(claim_draw=True)} ({termination}).")
+    output_fn(f"Game over: {game.result(claim_draw=False)} ({termination}).")
     return outcome
 
 

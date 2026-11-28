@@ -16,12 +16,12 @@ import chess
 import yaml  # type: ignore[import-untyped]
 
 from mcchess.bots import Bot, MCTSBot, MaterialBot, NegamaxBot, PolicyOnlyBot, RandomLegalBot
+from mcchess.eval.common import DRAW_RULE
 from mcchess.eval.common import git_commit as current_git_commit
 from mcchess.eval.common import load_yaml_mapping, write_json_atomic, write_text_atomic
 from mcchess.eval.openings import opening_protocol, normalize_opening_fens, starting_fen_for_game
 from mcchess.eval.schema import result_envelope
 
-DRAW_RULE: Final[str] = "python_chess_outcome_or_max_ply_draw"
 COLOR_POLICY: Final[str] = "alternating_agent_white_first"
 MoveCallback = Callable[[dict[str, Any]], None]
 
@@ -156,7 +156,7 @@ def play_game(
     black_name = agent.name if agent_color == chess.BLACK else opponent.name
 
     while len(moves) < max_ply:
-        outcome = board.outcome(claim_draw=True)
+        outcome = board.outcome(claim_draw=False)
         if outcome is not None:
             return _completed_record(
                 game_index=game_index,
@@ -226,7 +226,7 @@ def play_game(
         if move_delay_seconds > 0.0:
             time.sleep(move_delay_seconds)
 
-    outcome = board.outcome(claim_draw=True)
+    outcome = board.outcome(claim_draw=False)
     return _completed_record(
         game_index=game_index,
         agent_color=agent_color,
