@@ -41,6 +41,11 @@ protocol. Of the 46 draws, 38 stopped when a possible next move would have
 allowed a draw claim. The preceding 12-game probe included two such draws
 and two 180-ply adjudications.
 
+The [draw continuations](reports/2026-11-28-stockfish-october-draw-continuations.md) played out
+the 38 games stopped by claim-based adjudication. They yielded 5 W / 8 D / 25 L.
+Replacing those 38 half-points in the historical game list gives a fixed-prefix
+score of **62.50%**.
+
 The changed openings, level range, and move cap prevent a direct improvement
 claim against the earlier runs below. No engine output or benchmark result is
 used for training, checkpoint selection, or hyperparameter tuning.
