@@ -17,19 +17,10 @@ Do not use Stockfish moves, evaluations, or game outcomes for:
 - search distillation
 - checkpoint selection targets
 
-The reported number is a local estimate against Stockfish UCI Elo handicap
-levels under one config. It is not Lichess Elo, FIDE Elo, or a general claim
-about engine strength.
-
-Interpret each opponent level together with the recorded Stockfish search
-limit, for example `UCI_Elo=2000` and `time=1.0s/move`. Stockfish's source
-describes this handicap range as approximate CCRL Blitz calibration and uses
-weakened move selection for limited strength:
-
-```text
-https://github.com/official-stockfish/Stockfish/blob/master/src/search.h
-https://github.com/official-stockfish/Stockfish/blob/master/src/search.cpp
-```
+Report the score at each configured opponent level together with its search
+limit. For example, the supplied configs pair `UCI_Elo=2000` with
+`time=1.0s/move`. Stockfish 18 maps `UCI_Elo` to a skill setting fitted
+against the Stash engine. [Stockfish 18 source](https://github.com/official-stockfish/Stockfish/blob/sf_18/src/search.h).
 
 ## Install Stockfish
 
@@ -126,29 +117,30 @@ Expected files:
 - `config.yaml`: copied resolved config
 - `result.json`: full machine-readable result
 - `games.csv`: per-game table
-- `report.md`: short report with the game table and rough Elo estimate
+- `report.md`: per-level scores, draw counts, and game table
 - `source_config_path.txt`: original config path
 
 ## Interpreting Results
 
-Use `report.md` for the first read. The table is from McChess's perspective and
-includes:
+Use `report.md` for the first read. The per-level summary gives W/D/L and
+score from McChess's perspective, with counts for rule draws and move-cap
+adjudications. The game table includes:
 
 - game number
 - Stockfish level
 - White and Black names
 - result
+- termination reason
 - winner color
 - winner name
 - McChess score
 - whether the game was included in Elo estimation
 
-Full-strength Stockfish sanity games are excluded from Elo estimation. Only
-completed games with `UCI_LimitStrength=true` and `UCI_Elo` are included.
-
-If McChess wins every included game or loses every included game, the estimate
-is marked as bounded. In that case, expand the tested bracket before reporting a
-number as a measured result.
+The local handicap fit lives in `result.json` under `metrics.elo_estimate`.
+Eligible games must be completed, flagged for inclusion, and played with
+`UCI_LimitStrength=true` and `UCI_Elo`. Included move-cap adjudications
+contribute 0.5 each. The report lists how many contributed. The fit assumes
+the configured handicap settings form an Elo scale under this search limit.
 
 ## Check Stockfish UCI_Elo Ordering
 

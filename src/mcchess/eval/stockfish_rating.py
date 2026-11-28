@@ -16,6 +16,7 @@ class EloEstimate:
     status: str
     method: str
     included_games: int
+    included_max_ply_draws: int
     score: float | None
     estimated_elo: int | None
     lower_95: int | None
@@ -73,6 +74,7 @@ def estimate_mcchess_elo(games: Sequence[StockfishGameRecord]) -> EloEstimate:
         status="ok",
         method="rough_logistic_mle_against_stockfish_uci_elo",
         included_games=len(included),
+        included_max_ply_draws=sum(game.termination == "max_ply" for game in included),
         score=score,
         estimated_elo=estimate,
         lower_95=lower_95,
@@ -89,6 +91,7 @@ def insufficient_elo_estimate() -> EloEstimate:
         status="insufficient_data",
         method="rough_logistic_mle_against_stockfish_uci_elo",
         included_games=0,
+        included_max_ply_draws=0,
         score=None,
         estimated_elo=None,
         lower_95=None,

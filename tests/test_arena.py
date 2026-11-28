@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import chess
@@ -162,11 +163,31 @@ def test_run_match_alternates_colors_and_counts_draws(tmp_path: Path) -> None:
     assert result["run"]["status"] == "completed"
     assert result["summary"]["games_completed"] == 2
     assert result["summary"]["draws"] == 2
+    assert result["summary"]["rule_draws"] == 0
+    assert result["summary"]["max_ply_draws"] == 2
     assert result["summary"]["score"] == 0.5
     assert result["summary"]["illegal_moves"] == 0
     assert [game["agent_color"] for game in result["games"]] == ["white", "black"]
     assert {game["termination"] for game in result["games"]} == {"max_ply"}
     validate_result_envelope(result)
+
+
+def test_run_match_distinguishes_rule_draws_and_caps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stalemate_fen = "7k/5K2/8/6Q1/8/8/8/8 w - - 0 1"
+    monkeypatch.setattr(
+        arena_module, "build_bot",
+        lambda *_args, **_kwargs: ScriptedBot("scripted", ["g5g6", "e2e4"]),
+    )
+
+    result = run_match(replace(
+        tiny_config(tmp_path), max_ply=1, opening_fens=(stalemate_fen, chess.STARTING_FEN),
+    ))
+
+    assert result["summary"]["draws"] == 4
+    assert result["summary"]["rule_draws"] == result["summary"]["max_ply_draws"] == 2
+    assert result["summary"]["score"] == 0.5
 
 
 def test_run_match_pairs_configured_opening_fens(tmp_path: Path) -> None:

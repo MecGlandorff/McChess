@@ -145,7 +145,9 @@ def test_october_publication_matches_schedule_and_provenance(entry_name: str) ->
         assert game["opening_index"] == expected.opening_index
         assert game["mcchess_color"] == ("white" if expected.mcchess_color else "black")
     estimate = estimate_mcchess_elo([StockfishGameRecord(**game) for game in games])
-    assert asdict(estimate) == result["metrics"]["elo_estimate"]
+    fit = asdict(estimate)
+    assert fit.pop("included_max_ply_draws") == entry["move_cap_draws"]
+    assert fit == result["metrics"]["elo_estimate"]
 
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     publication, provenance = result["publication"], result["provenance"]

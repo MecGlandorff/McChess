@@ -249,15 +249,16 @@ def play_ladder_game(
         board.push(move)
         moves.append(move.uci())
 
+    outcome = board.outcome(claim_draw=True)
     return _completed_record(
         scheduled=scheduled,
         board=board,
         moves=moves,
-        outcome=None,
+        outcome=outcome,
         white_options=white_options,
         black_options=black_options,
         raw_limit=raw_limit,
-        termination="max_ply",
+        termination=outcome.termination.name.lower() if outcome is not None else "max_ply",
     )
 
 

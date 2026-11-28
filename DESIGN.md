@@ -143,6 +143,8 @@ part of the evaluation protocol. Each move currently starts a fresh tree.
 
 The arena alternates colors with the named agent White first and reports
 W/D/L from that agent's perspective. Nonterminal games at `max_ply` are draws.
+Rule draws and move-cap draws each score half a point and have separate summary
+counts.
 Saved games include colors, result, termination, ply count, final FEN, moves,
 and search budgets. Fixed opening lists pair adjacent games with colors swapped.
 

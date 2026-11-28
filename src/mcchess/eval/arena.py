@@ -257,6 +257,7 @@ def run_match(
     opponent = build_bot(config.opponent, default_seed=config.seed + 1)
     games: list[GameRecord] = []
     wins = draws = losses = 0
+    max_ply_draws = 0
     illegal_moves = 0
     status = "completed"
     failure: dict[str, Any] | None = None
@@ -292,6 +293,7 @@ def run_match(
             wins += 1
         elif game.agent_score == 0.5:
             draws += 1
+            max_ply_draws += int(game.termination == "max_ply")
         elif game.agent_score == 0.0:
             losses += 1
         else:
@@ -330,6 +332,8 @@ def run_match(
             "games_completed": completed_games,
             "wins": wins,
             "draws": draws,
+            "rule_draws": draws - max_ply_draws,
+            "max_ply_draws": max_ply_draws,
             "losses": losses,
             "score": score,
             "illegal_moves": illegal_moves,

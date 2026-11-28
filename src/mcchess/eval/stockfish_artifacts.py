@@ -18,6 +18,7 @@ GAME_CSV_FIELDS: Final[list[str]] = [
     "White",
     "Black",
     "Result",
+    "Termination",
     "Winner",
     "Winner name",
     "McChess score",
@@ -55,6 +56,11 @@ def game_summary_rows(games: Sequence[Mapping[str, Any]]) -> list[dict[str, str]
         winner = game.get("winner")
         winner_name = game.get("winner_name")
         mcchess_score = game.get("mcchess_score")
+        draw_label = "draw" if mcchess_score == 0.5 else ""
+        included = (
+            game.get("status") == "completed" and game.get("include_in_elo")
+            and game.get("stockfish_elo") is not None and mcchess_score is not None
+        )
         rows.append(
             {
                 "Game": str(int(game["game_index"]) + 1),
@@ -62,10 +68,11 @@ def game_summary_rows(games: Sequence[Mapping[str, Any]]) -> list[dict[str, str]
                 "White": str(game["white"]),
                 "Black": str(game["black"]),
                 "Result": str(game["result"]),
-                "Winner": str(winner if winner is not None else "draw"),
-                "Winner name": str(winner_name if winner_name is not None else "draw"),
+                "Termination": str(game.get("termination", "")),
+                "Winner": str(winner if winner is not None else draw_label),
+                "Winner name": str(winner_name if winner_name is not None else draw_label),
                 "McChess score": "" if mcchess_score is None else f"{float(mcchess_score):.1f}",
-                "Included in Elo": "yes" if game.get("include_in_elo") else "no",
+                "Included in Elo": "yes" if included else "no",
             }
         )
     return rows
@@ -78,7 +85,7 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
     summary = _mapping(result.get("summary"))
     protocol = _mapping(result.get("protocol"))
     metrics = _mapping(result.get("metrics"))
-    elo = metrics.get("elo_estimate", result.get("elo_estimate", {}))
+    elo = _mapping(metrics.get("elo_estimate", result.get("elo_estimate")))
     games = cast(Sequence[Mapping[str, Any]], result.get("games", []))
     rows = game_summary_rows(games)
     lines = [
@@ -98,6 +105,8 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
         f"{summary.get('wins', result.get('wins'))} / "
         f"{summary.get('draws', result.get('draws'))} / "
         f"{summary.get('losses', result.get('losses'))}",
+        f"- Rule draws: {summary.get('rule_draws', 'unavailable')}",
+        f"- Move-cap draws: {summary.get('max_ply_draws', 'unavailable')}",
         f"- McChess score: {float(summary.get('score', result.get('score', 0.0))):.3f}",
         f"- Max ply: {protocol.get('max_ply', result.get('max_ply'))}",
         f"- Draw rule: `{protocol.get('draw_rule', result.get('draw_rule'))}`",
@@ -105,20 +114,34 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
         f"- Opening protocol: `{protocol.get('opening_protocol', result.get('opening_protocol'))}`",
         f"- Stockfish search limit: `{_format_limit_summary(games)}`",
         "",
-        "## Elo Estimate",
+        "## Results by Stockfish Level",
         "",
-        _format_elo_summary(elo),
+        "| Level | Games | W | D | L | Rule draws | Move-cap draws | Score |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for level in summary.get("stockfish_levels", []):
+        score = f"{level['score']:.1%}" if level["games_completed"] else "—"
+        lines.append(
+            f"| {level['name']} | {level['games_completed']}/{level['games_scheduled']} | "
+            f"{level['wins']} | {level['draws']} | {level['losses']} | "
+            f"{level['rule_draws']} | {level['max_ply_draws']} | {score} |"
+        )
+    lines.extend([
+        "",
+        "## Local Handicap Fit",
+        "",
+        f"- Games included: {elo.get('included_games', 'unavailable')}",
+        "- Move-cap draws included at 0.5 points each: "
+        f"{elo.get('included_max_ply_draws', 'unavailable')}",
+        "- Fit and model interval are available in `result.json` under `metrics.elo_estimate`.",
         "",
         "## Game Table",
         "",
-        "| Game | Stockfish level | White | Black | Result | Winner | Winner name | McChess score | Included in Elo |",
-        "|---:|---|---|---|---|---|---|---:|---|",
-    ]
+        "| " + " | ".join(GAME_CSV_FIELDS) + " |",
+        "|---:|---|---|---|---|---|---|---|---:|---|",
+    ])
     for row in rows:
-        lines.append(
-            "| {Game} | {Stockfish level} | {White} | {Black} | {Result} | {Winner} | "
-            "{Winner name} | {McChess score} | {Included in Elo} |".format(**row)
-        )
+        lines.append("| " + " | ".join(row[field] for field in GAME_CSV_FIELDS) + " |")
     lines.extend(
         [
             "",
@@ -126,9 +149,9 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
             "",
             "- Stockfish UCI_Elo is an engine handicap setting, not an online or official rating.",
             "- Interpret each level together with its recorded Stockfish limit, such as `time=1.0s/move`.",
-            "- Stockfish source describes the handicap range as approximate CCRL Blitz calibration and uses weakened move selection.",
-            "- Source: https://github.com/official-stockfish/Stockfish/blob/master/src/search.h",
-            "- Source: https://github.com/official-stockfish/Stockfish/blob/master/src/search.cpp",
+            "- Stockfish 18 maps `UCI_Elo` to a skill setting fitted against the Stash engine. "
+            "The benchmark uses those settings as configured. "
+            "[Stockfish 18 source](https://github.com/official-stockfish/Stockfish/blob/sf_18/src/search.h)",
             "- The estimate is only meaningful for the exact checkpoint, MCTS budget, Stockfish binary, and config recorded in this run.",
             "- Do not use this report as training data or as evidence of Lichess/FIDE Elo.",
         ]
@@ -160,26 +183,3 @@ def _format_limit_summary(games: Sequence[Mapping[str, Any]]) -> str:
     if len(limits) == 1:
         return next(iter(limits))
     return "; ".join(sorted(limits))
-
-
-def _format_elo_summary(elo: object) -> str:
-    if not isinstance(elo, Mapping) or elo.get("status") != "ok":
-        return f"- Status: `{getattr(elo, 'get', lambda _key, default=None: default)('status', 'unknown')}`"
-
-    estimated = elo.get("estimated_elo")
-    lower = elo.get("lower_95")
-    upper = elo.get("upper_95")
-    bounded = elo.get("bounded")
-    if bounded == "lower":
-        interval = f"below {upper}" if upper is not None else "lower-bounded by tested bracket"
-    elif bounded == "upper":
-        interval = f"above {lower}" if lower is not None else "upper-bounded by tested bracket"
-    else:
-        interval = f"{lower} to {upper}"
-    return (
-        f"- Estimated McChess Elo: `{estimated}`\n"
-        f"- Rough 95% interval: `{interval}`\n"
-        f"- Included games: {elo.get('included_games')}\n"
-        f"- Score in included games: {float(elo.get('score', 0.0)):.3f}\n"
-        f"- Note: {elo.get('note')}"
-    )
