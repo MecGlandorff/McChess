@@ -19,7 +19,7 @@ from typing import Any, Literal, cast
 import numpy as np
 import torch
 import yaml  # type: ignore[import-untyped]
-from torch.utils.data import DataLoader, Dataset, Subset
+from torch.utils.data import DataLoader, Dataset, RandomSampler, Subset
 from tqdm.auto import tqdm
 
 from mcchess.data import SupervisedChessDataset, SupervisedTensorCacheDataset
@@ -158,6 +158,7 @@ class ResumeState:
     epoch: int
     global_step: int
     optimizer_restored: bool
+    shuffle_restored: bool
 
 
 def load_config(path: str | Path) -> SupervisedTrainConfig:
@@ -236,16 +237,24 @@ def make_loader(
     seed: int,
     num_workers: int,
     pin_memory: bool = False,
+    sampler_generator: torch.Generator | None = None,
 ) -> DataLoader:
-    generator = torch.Generator().manual_seed(seed)
+    sampler = None
+    if shuffle:
+        if sampler_generator is None:
+            sampler_generator = torch.Generator().manual_seed(seed)
+        sampler = RandomSampler(dataset, generator=sampler_generator)
+
+    # Restarting workers can consume a loader seed without changing sample order.
+    worker_generator = torch.Generator().manual_seed(seed) if shuffle else None
     return DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=shuffle,
+        sampler=sampler,
         num_workers=num_workers,
         pin_memory=pin_memory,
         persistent_workers=num_workers > 0,
-        generator=generator if shuffle else None,
+        generator=worker_generator,
     )
 
 
@@ -481,6 +490,7 @@ def build_checkpoint(
     *,
     epoch: int,
     global_step: int,
+    sampler_generator: torch.Generator,
     metrics: EpochMetrics,
     saved_at: str,
     completed_at: str | None,
@@ -492,6 +502,7 @@ def build_checkpoint(
         "train_config": json_ready_config(config, device),
         "epoch": epoch,
         "global_step": global_step,
+        "train_sampler_state": sampler_generator.get_state(),
         "metrics": asdict(metrics),
         "saved_at": saved_at,
         "completed_at": completed_at,
@@ -538,6 +549,7 @@ def load_resume_state(
     optimizer: torch.optim.Optimizer,
     device: torch.device,
     steps_per_epoch: int,
+    sampler_generator: torch.Generator,
 ) -> ResumeState:
     path = Path(checkpoint_path)
     raw = torch.load(path, map_location=device)
@@ -579,10 +591,25 @@ def load_resume_state(
         if isinstance(global_step_raw, int)
         else epoch_raw * steps_per_epoch
     )
+    shuffle_restored = "train_sampler_state" in raw
+    if shuffle_restored:
+        sampler_state = raw["train_sampler_state"]
+        if not isinstance(sampler_state, torch.Tensor):
+            raise ValueError(f"{path} contains an invalid train_sampler_state")
+        try:
+            sampler_generator.set_state(sampler_state.cpu())
+        except (RuntimeError, TypeError) as exc:
+            raise ValueError(f"{path} contains an invalid train_sampler_state") from exc
+    else:
+        print(
+            f"warning: {path} has no training shuffle state; starting a new seeded shuffle",
+            file=sys.stderr,
+        )
     return ResumeState(
         epoch=epoch_raw,
         global_step=global_step,
         optimizer_restored=optimizer_restored,
+        shuffle_restored=shuffle_restored,
     )
 
 
@@ -824,6 +851,7 @@ def run_training(
         else None
     )
 
+    sampler_generator = torch.Generator().manual_seed(config.seed)
     train_loader = make_loader(
         train_dataset,
         batch_size=config.batch_size,
@@ -831,6 +859,7 @@ def run_training(
         seed=config.seed,
         num_workers=config.num_workers,
         pin_memory=device.type == "cuda",
+        sampler_generator=sampler_generator,
     )
     val_loader = (
         make_loader(
@@ -873,6 +902,7 @@ def run_training(
             optimizer=optimizer,
             device=device,
             steps_per_epoch=len(train_loader),
+            sampler_generator=sampler_generator,
         )
         if resume_state.epoch >= config.epochs:
             raise ValueError(
@@ -911,6 +941,7 @@ def run_training(
         "optimizer_restored": (
             resume_state.optimizer_restored if resume_state is not None else None
         ),
+        "shuffle_restored": resume_state.shuffle_restored if resume_state is not None else None,
         "lr_scheduler": config.lr_scheduler,
         "warmup_steps": config.warmup_steps,
         "min_learning_rate": config.min_learning_rate,
@@ -1013,6 +1044,7 @@ def run_training(
                 device,
                 epoch=epoch,
                 global_step=global_step,
+                sampler_generator=sampler_generator,
                 metrics=metrics,
                 saved_at=saved_at,
                 completed_at=None,
@@ -1052,6 +1084,7 @@ def run_training(
             device,
             epoch=epoch_metrics[-1].epoch,
             global_step=global_step,
+            sampler_generator=sampler_generator,
             metrics=epoch_metrics[-1],
             saved_at=completed_at,
             completed_at=completed_at,

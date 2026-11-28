@@ -82,14 +82,17 @@ Never split by position.
 
 ## Duplicate Handling
 
-Record whether duplicate games are:
+After PGN validation and filtering, the builder groups games by normalized
+starting FEN and the full mainline UCI move sequence. Comments, variations,
+and other headers do not enter the identity. The first valid record for each
+result is retained. Games with the same mainline and different results stay
+in the same split.
 
-- kept
-- removed by exact PGN text
-- removed by normalized move sequence
-- removed by another documented rule
-
-If duplicate removal is implemented, save duplicate counts in the manifest.
+The version 2 manifest records `duplicate_policy` and `num_duplicate_games`.
+Duplicates count toward `num_games_skipped`. The source checksum is SHA-256
+over the original file bytes, streamed in bounded memory. To apply the new
+policy to an existing source, build into a fresh output directory and rebuild
+any tensor caches from those shards.
 
 ## Supervised Sample
 
@@ -209,13 +212,14 @@ Every processed dataset should save a manifest:
   "num_games_skipped_unknown_result": 0,
   "num_games_skipped_filter": 0,
   "num_duplicate_games": 0,
+  "duplicate_policy": "keep_first_per_starting_fen_mainline_and_result",
   "num_positions": 0,
   "filters": {},
   "split": {},
   "split_seed": 0,
   "created_at": "",
   "code_version": "",
-  "schema_version": 1
+  "schema_version": 2
 }
 ```
 

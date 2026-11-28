@@ -88,6 +88,8 @@ external best-move labels.
 
 - Split by game, not by position.
 - Positions from one game must not appear in multiple splits.
+- Records with the same normalized starting FEN and mainline share one split.
+  Keep the first eligible record for each result and count duplicates in the manifest.
 - Dataset manifests must include source description, filters, counts, split sizes, and code version if available.
 - Executable PGN filters must record skipped-by-filter game counts separately
   from corrupt and unknown-result skips.

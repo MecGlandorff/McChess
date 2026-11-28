@@ -28,10 +28,19 @@ per-epoch `checkpoint_epoch_###.pt`, and `checkpoint_latest.pt`. The final
 `checkpoint.pt` is written after the configured run completes. Interrupted runs
 retain `status.json` and recoverable metrics/checkpoints.
 
-Current training checkpoints include optimizer state and `global_step` for
-resume through `resume_from_checkpoint`. Older weights-only checkpoints can
-warm-start a run but reset the optimizer. Keep the exact continuation lineage;
-missing ancestors must be disclosed rather than reconstructed as if original.
+Training checkpoints include optimizer state, `global_step`, and
+`train_sampler_state`. With `resume_from_checkpoint`, the saved sampler state
+continues the shuffled sample order at the next epoch boundary when the
+dataset order and sampling settings match. The sampler uses a separate random
+generator from worker initialization. This preserves sample order across
+resume, with no guarantee of bitwise-identical training across environments.
+
+For older checkpoints without sampler state, training warns and starts a
+seeded shuffle. The run's `status.json` records `shuffle_restored`. Older
+weights-only checkpoints also reset the optimizer. The sampler change
+initializes a different shuffle sequence for fresh runs compared with prior
+versions. Keep the checkpoint lineage in the run record and disclose missing
+ancestors.
 
 ## Publishing Evidence
 

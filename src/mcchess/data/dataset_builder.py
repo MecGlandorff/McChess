@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import Protocol, TextIO, TypedDict, cast
 
 import mcchess
-from mcchess.data.pgn_reader import iter_samples, new_counters
+from mcchess.data.pgn_reader import PgnSampleGame, iter_sample_games, new_counters
 from tqdm.auto import tqdm  # type: ignore[import-untyped]
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+_RESULT_BITS = {"1-0": 1, "0-1": 2, "1/2-1/2": 4}
 
 
 class DatasetSample(TypedDict):
@@ -62,6 +63,11 @@ class _ProgressTextStream:
         return getattr(self._stream, name)
 
 
+def _game_fingerprint(game: PgnSampleGame) -> bytes:
+    moves = " ".join(sample["move_uci"] for sample in game.samples)
+    return hashlib.sha256(f"{game.starting_fen}\n{moves}".encode("utf-8")).digest()
+
+
 def build_dataset(
     source: str | Path,
     output_dir: str | Path,
@@ -90,7 +96,9 @@ def build_dataset(
             return "val"
         return "test"
 
-    splits: dict[str, str] = {}
+    # A single digest per mainline keeps both split and seen results compact.
+    seen_games: dict[bytes, tuple[str, int]] = {}
+    duplicate_games = 0
     pos_per_split = {"train": 0, "val": 0, "test": 0}
     counters = new_counters()
 
@@ -125,29 +133,39 @@ def build_dataset(
         try:
             samples_written = 0
             completed = False
-            for sample in iter_samples(sample_stream, counters, filters=filters):
-                gid = sample["game_id"]
-                if gid not in splits:
-                    splits[gid] = pick_split()
-                split = splits[gid]
-                dataset_sample: DatasetSample = {**sample, "split": split}
-                shards[split].write(json.dumps(dataset_sample) + "\n")
-                pos_per_split[split] += 1
-                samples_written += 1
+            for game in iter_sample_games(sample_stream, counters, filters=filters):
+                fingerprint = _game_fingerprint(game)
+                result_bit = _RESULT_BITS[game.result]
+                split, results = seen_games.get(fingerprint, ("", 0))
+                if results & result_bit:
+                    duplicate_games += 1
+                    continue
 
-                if progress is not None and (
-                    samples_written == 1 or samples_written % 1000 == 0
-                ):
-                    progress.set_postfix(
-                        games=counters["games_read"],
-                        used=counters["games_used"],
-                        skipped=(
-                            counters["games_skipped_corrupt"]
-                            + counters["games_skipped_unknown_result"]
-                            + counters["games_skipped_filter"]
-                        ),
-                        positions=counters["positions_emitted"],
-                    )
+                if game.samples and not split:
+                    split = pick_split()
+                seen_games[fingerprint] = (split, results | result_bit)
+                counters["games_used"] += 1
+                counters["positions_emitted"] += len(game.samples)
+                for sample in game.samples:
+                    dataset_sample: DatasetSample = {**sample, "split": split}
+                    shards[split].write(json.dumps(dataset_sample) + "\n")
+                    pos_per_split[split] += 1
+                    samples_written += 1
+
+                    if progress is not None and (
+                        samples_written == 1 or samples_written % 1000 == 0
+                    ):
+                        progress.set_postfix(
+                            games=counters["games_read"],
+                            used=counters["games_used"],
+                            skipped=(
+                                counters["games_skipped_corrupt"]
+                                + counters["games_skipped_unknown_result"]
+                                + counters["games_skipped_filter"]
+                                + duplicate_games
+                            ),
+                            positions=counters["positions_emitted"],
+                        )
             completed = True
         finally:
             if progress is not None:
@@ -155,21 +173,26 @@ def build_dataset(
                     progress.update(source_size - progress.n)
                 progress.close()
 
+    with source.open("rb") as raw:
+        source_checksum = hashlib.file_digest(raw, "sha256").hexdigest()
+
     manifest = {
         "source": str(source),
         "source_description": source_description,
-        "source_checksum": hashlib.sha256(source.read_bytes()).hexdigest(),
+        "source_checksum": source_checksum,
         "num_games_raw": counters["games_read"],
         "num_games_used": counters["games_used"],
         "num_games_skipped": (
             counters["games_skipped_corrupt"]
             + counters["games_skipped_unknown_result"]
             + counters["games_skipped_filter"]
+            + duplicate_games
         ),
         "num_games_skipped_corrupt": counters["games_skipped_corrupt"],
         "num_games_skipped_unknown_result": counters["games_skipped_unknown_result"],
         "num_games_skipped_filter": counters["games_skipped_filter"],
-        "num_duplicate_games": 0,
+        "num_duplicate_games": duplicate_games,
+        "duplicate_policy": "keep_first_per_starting_fen_mainline_and_result",
         "num_positions": counters["positions_emitted"],
         "filters": filters or {},
         "split": {

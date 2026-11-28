@@ -106,7 +106,8 @@ markers, and provenance are specified in the
 
 Training saves copied config, epoch and batch metrics, status, loss plots, and
 checkpoints. Current training checkpoints include model/optimizer state, model
-and train configs, epoch, global step, metrics, and timestamps. With
+and train configs, epoch, global step, training sampler state, metrics, and
+timestamps. With
 `resume_from_checkpoint`, `epochs` is the final target epoch. Older checkpoints
 without optimizer state warm-start weights with a reset optimizer.
 
